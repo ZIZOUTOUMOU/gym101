@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gym101/models/user_profile.dart';
 import 'package:gym101/models/workout.dart';
@@ -13,8 +14,46 @@ class FirestoreService {
   final _uuid = const Uuid();
 
   // User Profile
-  Future<void> createProfile(UserProfile profile) async {
-    await _db.collection('users').doc(profile.uid).set(profile.toMap());
+
+  /// Returns the signed-in user's profile, creating it the first time.
+  ///
+  /// Safe to call on every sign-in and every app launch - an existing document
+  /// is returned untouched, never reset. This is the only thing that puts a
+  /// `users/{uid}` document in Firestore; without it the profile stream emits
+  /// null forever and every XP, level, streak and total write is discarded.
+  ///
+  /// Runs in a transaction because registration races itself: Firebase reports
+  /// the new user (and so triggers the profile stream) before
+  /// `updateDisplayName` has run, so two creates can be in flight at once.
+  /// [displayName] takes precedence over the Firebase user's own name and
+  /// repairs a document that lost that race and was created without one.
+  Future<UserProfile> ensureProfile(User user, {String? displayName}) async {
+    final ref = _db.collection('users').doc(user.uid);
+    final wanted = (displayName ?? user.displayName ?? '').trim();
+
+    return _db.runTransaction<UserProfile>((tx) async {
+      final snapshot = await tx.get(ref);
+      final data = snapshot.data();
+
+      if (snapshot.exists && data != null) {
+        final existing = UserProfile.fromMap(data);
+        if (wanted.isNotEmpty && existing.displayName.trim().isEmpty) {
+          tx.update(ref, {'displayName': wanted});
+          return existing.copyWith(displayName: wanted);
+        }
+        return existing;
+      }
+
+      final created = UserProfile(
+        uid: user.uid,
+        displayName: wanted,
+        email: user.email ?? '',
+        photoUrl: user.photoURL,
+        createdAt: DateTime.now(),
+      );
+      tx.set(ref, created.toMap());
+      return created;
+    });
   }
 
   Future<UserProfile?> getProfile(String uid) async {

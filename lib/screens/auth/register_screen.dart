@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:gym101/services/auth_service.dart';
+import 'package:gym101/services/firestore_service.dart';
 import 'package:gym101/screens/home/dashboard_screen.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -56,11 +57,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _isLoading = true);
     try {
       final auth = ref.read(authServiceProvider);
-      await auth.signUpWithEmail(
+      final name = _nameController.text.trim();
+      final credential = await auth.signUpWithEmail(
         _emailController.text.trim(),
         _passwordController.text,
       );
-      await auth.updateDisplayName(_nameController.text.trim());
+      await auth.updateDisplayName(name);
+
+      // Creating the account makes Firebase report the new user immediately,
+      // which can create the profile document before updateDisplayName lands.
+      // Passing the name explicitly either creates the profile with it or
+      // repairs one that was created without it.
+      final user = credential.user;
+      if (user != null) {
+        await ref
+            .read(firestoreServiceProvider)
+            .ensureProfile(user, displayName: name);
+      }
+
       if (mounted) {
         Navigator.pushReplacement(
           context,

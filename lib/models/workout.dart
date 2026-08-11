@@ -1,3 +1,5 @@
+import 'package:gym101/utils/date_parsing.dart';
+
 import 'set_record.dart';
 
 class WorkoutExercise {
@@ -100,12 +102,8 @@ class Workout {
               ?.map((e) => WorkoutExercise.fromMap(e))
               .toList() ??
           [],
-      startedAt: map['startedAt'] != null
-          ? DateTime.parse(map['startedAt'])
-          : null,
-      completedAt: map['completedAt'] != null
-          ? DateTime.parse(map['completedAt'])
-          : null,
+      startedAt: tryParseDate(map['startedAt']),
+      completedAt: tryParseDate(map['completedAt']),
       totalVolume: (map['totalVolume'] ?? 0).toDouble(),
       totalSets: map['totalSets'] ?? 0,
       xpEarned: map['xpEarned'] ?? 0,

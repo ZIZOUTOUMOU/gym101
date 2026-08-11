@@ -1,3 +1,5 @@
+import 'package:gym101/utils/date_parsing.dart';
+
 class PersonalRecord {
   final String id;
   final String userId;
@@ -40,7 +42,7 @@ class PersonalRecord {
       exerciseName: map['exerciseName'] ?? '',
       type: map['type'] ?? '',
       value: (map['value'] ?? 0).toDouble(),
-      date: DateTime.parse(map['date']),
+      date: parseDate(map['date'], ifMissing: DateTime.now()),
       workoutId: map['workoutId'],
     );
   }

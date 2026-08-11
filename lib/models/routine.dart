@@ -1,3 +1,5 @@
+import 'package:gym101/utils/date_parsing.dart';
+
 class RoutineExercise {
   final String exerciseId;
   String exerciseName;
@@ -80,12 +82,8 @@ class Routine {
         isDefault: map['isDefault'] ?? false,
         category: map['category'],
         difficulty: map['difficulty'],
-        createdAt: map['createdAt'] != null
-            ? DateTime.parse(map['createdAt'])
-            : null,
-        lastUsedAt: map['lastUsedAt'] != null
-            ? DateTime.parse(map['lastUsedAt'])
-            : null,
+        createdAt: tryParseDate(map['createdAt']),
+        lastUsedAt: tryParseDate(map['lastUsedAt']),
       );
 
   Routine copyWith({

@@ -5,6 +5,14 @@ import 'package:gym101/models/set_record.dart';
 import 'package:gym101/models/workout.dart';
 import 'package:gym101/models/user_profile.dart';
 
+/// Stands in for a Firestore `Timestamp` without pulling cloud_firestore into
+/// the test. The models duck-type on `toDate()` for exactly this reason.
+class _FakeTimestamp {
+  _FakeTimestamp(this._value);
+  final DateTime _value;
+  DateTime toDate() => _value;
+}
+
 SetRecord _set({
   int number = 1,
   double weight = 100,
@@ -312,20 +320,25 @@ void main() {
       expect(copy.displayName, 'Alex');
     });
 
-    test(
-      'tolerates a document with no createdAt',
-      () {
-        final restored = UserProfile.fromMap({
-          'uid': 'u4',
-          'displayName': 'Sam',
-          'email': 'sam@example.com',
-        });
-        expect(restored.uid, 'u4');
-        expect(restored.createdAt, isNotNull);
-      },
-      skip: 'Enabled by Phase 3: fromMap calls DateTime.parse on a null '
-          'createdAt and throws.',
-    );
+    test('tolerates a document with no createdAt', () {
+      final restored = UserProfile.fromMap({
+        'uid': 'u4',
+        'displayName': 'Sam',
+        'email': 'sam@example.com',
+      });
+      expect(restored.uid, 'u4');
+      expect(restored.createdAt, isNotNull);
+    });
+
+    test('tolerates a Firestore Timestamp for createdAt', () {
+      final restored = UserProfile.fromMap({
+        'uid': 'u5',
+        'displayName': 'Sam',
+        'email': 'sam@example.com',
+        'createdAt': _FakeTimestamp(DateTime(2026, 1, 1)),
+      });
+      expect(restored.createdAt, DateTime(2026, 1, 1));
+    });
   });
 
   group('PersonalRecord', () {
@@ -359,16 +372,11 @@ void main() {
       expect(restored.value, 120.0);
     });
 
-    test(
-      'tolerates a document with no date',
-      () {
-        final restored = PersonalRecord.fromMap({'id': 'pr2', 'value': 100});
-        expect(restored.id, 'pr2');
-        expect(restored.date, isNotNull);
-      },
-      skip: 'Enabled by Phase 3: fromMap calls DateTime.parse on a null date '
-          'and throws.',
-    );
+    test('tolerates a document with no date', () {
+      final restored = PersonalRecord.fromMap({'id': 'pr2', 'value': 100});
+      expect(restored.id, 'pr2');
+      expect(restored.date, isNotNull);
+    });
   });
 
   group('Achievement', () {

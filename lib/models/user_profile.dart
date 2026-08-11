@@ -1,3 +1,5 @@
+import 'package:gym101/utils/date_parsing.dart';
+
 class UserProfile {
   final String uid;
   final String displayName;
@@ -88,10 +90,10 @@ class UserProfile {
       totalVolume: (map['totalVolume'] ?? 0).toDouble(),
       totalSets: map['totalSets'] ?? 0,
       totalReps: map['totalReps'] ?? 0,
-      createdAt: DateTime.parse(map['createdAt']),
-      lastWorkoutAt: map['lastWorkoutAt'] != null
-          ? DateTime.parse(map['lastWorkoutAt'])
-          : null,
+      // A profile with no readable createdAt is treated as created now rather
+      // than throwing and taking down every screen that reads the profile.
+      createdAt: parseDate(map['createdAt'], ifMissing: DateTime.now()),
+      lastWorkoutAt: tryParseDate(map['lastWorkoutAt']),
     );
   }
 
