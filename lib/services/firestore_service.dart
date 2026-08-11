@@ -4,10 +4,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gym101/models/user_profile.dart';
 import 'package:gym101/models/workout.dart';
 import 'package:gym101/models/personal_record.dart';
+import 'package:gym101/services/gamification_service.dart';
 import 'package:uuid/uuid.dart';
 
 final firestoreServiceProvider =
     Provider<FirestoreService>((ref) => FirestoreService());
+
+/// What finishing a workout earned, reported back so the UI can show it.
+class WorkoutSaveResult {
+  final int xpEarned;
+  final int newXp;
+  final int newLevel;
+  final int newStreak;
+  final bool leveledUp;
+
+  const WorkoutSaveResult({
+    required this.xpEarned,
+    required this.newXp,
+    required this.newLevel,
+    required this.newStreak,
+    required this.leveledUp,
+  });
+}
 
 class FirestoreService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
@@ -74,25 +92,88 @@ class FirestoreService {
   }
 
   // Workouts
-  Future<String> createWorkout(Workout workout) async {
-    final id = workout.id.isEmpty ? _uuid.v4() : workout.id;
-    final newWorkout = Workout(
-      id: id,
-      userId: workout.userId,
-      name: workout.name,
-      description: workout.description,
-      exercises: workout.exercises,
-      startedAt: workout.startedAt,
-      completedAt: workout.completedAt,
-      totalVolume: workout.totalVolume,
-      totalSets: workout.totalSets,
-      xpEarned: workout.xpEarned,
-    );
-    await _db
-        .collection('workouts')
-        .doc(id)
-        .set(newWorkout.toMap());
-    return id;
+
+  /// Stores a finished workout and applies its rewards in one transaction.
+  ///
+  /// The workout document and the profile counters move together, so a failure
+  /// leaves neither applied and the user is never charged a workout without
+  /// the XP for it. Streak, XP and level are all derived from the profile read
+  /// *inside* the transaction: computing them from a value fetched earlier
+  /// loses updates whenever two sessions finish close together, and level in
+  /// particular has to follow the transactional XP total to stay consistent.
+  Future<WorkoutSaveResult> saveCompletedWorkout({
+    required Workout workout,
+    required bool completedPlanned,
+    required bool newPR,
+    required bool newMuscle,
+  }) async {
+    final workoutId = workout.id.isEmpty ? _uuid.v4() : workout.id;
+    final workoutRef = _db.collection('workouts').doc(workoutId);
+    final userRef = _db.collection('users').doc(workout.userId);
+    final gamification = GamificationService();
+
+    return _db.runTransaction<WorkoutSaveResult>((tx) async {
+      // Every read must precede every write in a Firestore transaction.
+      final snapshot = await tx.get(userRef);
+      final data = snapshot.data();
+      final profile = data != null ? UserProfile.fromMap(data) : null;
+
+      final newStreak = gamification.calculateStreak(
+        profile?.lastWorkoutAt,
+        profile?.streakCount ?? 0,
+      );
+      final xpEarned = gamification.calculateWorkoutXP(
+        completedPlanned: completedPlanned,
+        newPR: newPR,
+        streak: newStreak,
+        newMuscle: newMuscle,
+      );
+
+      final previousLevel = profile?.level ?? 1;
+      final newXp = (profile?.xp ?? 0) + xpEarned;
+      final newLevel = gamification.calculateLevel(newXp);
+      final completedAt = workout.completedAt ?? DateTime.now();
+
+      final stored = Workout(
+        id: workoutId,
+        userId: workout.userId,
+        name: workout.name,
+        description: workout.description,
+        exercises: workout.exercises,
+        startedAt: workout.startedAt,
+        completedAt: completedAt,
+        totalVolume: workout.totalVolume,
+        totalSets: workout.totalSets,
+        xpEarned: xpEarned,
+      );
+      tx.set(workoutRef, stored.toMap());
+
+      final profileUpdate = <String, dynamic>{
+        'xp': newXp,
+        'level': newLevel,
+        'streakCount': newStreak,
+        'totalWorkouts': (profile?.totalWorkouts ?? 0) + 1,
+        'totalVolume': (profile?.totalVolume ?? 0) + workout.totalVolume,
+        'totalSets': (profile?.totalSets ?? 0) + workout.totalSets,
+        'totalReps': (profile?.totalReps ?? 0) + workout.totalReps,
+        'lastWorkoutAt': completedAt.toIso8601String(),
+      };
+
+      if (snapshot.exists) {
+        tx.update(userRef, profileUpdate);
+      } else {
+        // ensureProfile should have run already; merge rather than fail if not.
+        tx.set(userRef, profileUpdate, SetOptions(merge: true));
+      }
+
+      return WorkoutSaveResult(
+        xpEarned: xpEarned,
+        newXp: newXp,
+        newLevel: newLevel,
+        newStreak: newStreak,
+        leveledUp: newLevel > previousLevel,
+      );
+    });
   }
 
   Stream<List<Workout>> workoutsStream(String userId) {

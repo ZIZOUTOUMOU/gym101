@@ -21,8 +21,12 @@ class WorkoutExercise {
   int get totalReps =>
       sets.where((s) => s.completed).fold(0, (sum, s) => sum + s.reps);
 
-  double get maxWeight =>
-      sets.isEmpty ? 0 : sets.map((s) => s.weight).reduce((a, b) => a > b ? a : b);
+  /// Heaviest weight actually lifted. Filters on [SetRecord.completed] like
+  /// the other totals do, so a set the user planned but skipped cannot become
+  /// a personal record.
+  double get maxWeight => sets
+      .where((s) => s.completed)
+      .fold<double>(0, (max, s) => s.weight > max ? s.weight : max);
 
   Map<String, dynamic> toMap() {
     return {

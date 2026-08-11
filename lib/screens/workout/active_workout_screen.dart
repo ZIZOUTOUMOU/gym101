@@ -553,20 +553,22 @@ class _SetRow extends ConsumerStatefulWidget {
 class _SetRowState extends ConsumerState<_SetRow> {
   late TextEditingController _weightController;
   late TextEditingController _repsController;
-  bool _completed = false;
+
+  /// Renders a stored (always kilogram) weight in the unit currently selected.
+  String _weightFieldText(double storageWeight) {
+    final display =
+        ref.read(weightUnitProvider.notifier).convertToDisplay(storageWeight);
+    if (display <= 0) return '';
+    return display == display.roundToDouble()
+        ? display.toInt().toString()
+        : display.toStringAsFixed(1);
+  }
 
   @override
   void initState() {
     super.initState();
-    final unit = ref.read(weightUnitProvider.notifier);
-    final displayWeight = unit.convertToDisplay(widget.data.weight);
-    _weightController = TextEditingController(
-      text: displayWeight > 0
-          ? (displayWeight == displayWeight.roundToDouble()
-              ? displayWeight.toInt().toString()
-              : displayWeight.toStringAsFixed(1))
-          : '',
-    );
+    _weightController =
+        TextEditingController(text: _weightFieldText(widget.data.weight));
     _repsController = TextEditingController(
       text: widget.data.reps > 0 ? widget.data.reps.toString() : '',
     );
@@ -581,6 +583,14 @@ class _SetRowState extends ConsumerState<_SetRow> {
 
   @override
   Widget build(BuildContext context) {
+    // Re-render the entered weight whenever the unit toggles. Without this the
+    // digits stay put while their meaning changes - an entered 100 kg would
+    // read as 100 lbs, and the next keystroke would store it as 45.4 kg.
+    ref.listen<WeightUnit>(weightUnitProvider, (previous, next) {
+      if (previous == next) return;
+      _weightController.text = _weightFieldText(widget.data.weight);
+    });
+
     final currentUnit = ref.watch(weightUnitProvider);
     final unitLabel = currentUnit == WeightUnit.kg ? 'kg' : 'lbs';
     return Padding(
@@ -591,7 +601,7 @@ class _SetRowState extends ConsumerState<_SetRow> {
             width: 28,
             height: 28,
             decoration: BoxDecoration(
-              color: _completed
+              color: widget.data.completed
                   ? const Color(0xFF4CAF50).withValues(alpha: 0.2)
                   : const Color(0xFF0D0D0D),
               borderRadius: BorderRadius.circular(8),
@@ -602,7 +612,7 @@ class _SetRowState extends ConsumerState<_SetRow> {
                 style: GoogleFonts.inter(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: _completed
+                  color: widget.data.completed
                       ? const Color(0xFF4CAF50)
                       : const Color(0xFF8B8B8B),
                 ),
@@ -622,14 +632,15 @@ class _SetRowState extends ConsumerState<_SetRow> {
                   color: Colors.white,
                   fontSize: 14,
                 ),
+                // Mutate the existing set rather than building a replacement:
+                // rebuilding dropped whichever fields the handler forgot to
+                // carry over, which is how the completed flag went missing.
                 onChanged: (v) {
                   final displayWeight = double.tryParse(v) ?? 0;
-                  final storageWeight =
-                      ref.read(weightUnitProvider.notifier).convertToStorage(displayWeight);
-                  widget.onChanged(_SetData(
-                    weight: storageWeight,
-                    reps: widget.data.reps,
-                  ));
+                  widget.data.weight = ref
+                      .read(weightUnitProvider.notifier)
+                      .convertToStorage(displayWeight);
+                  widget.onChanged(widget.data);
                 },
                 decoration: InputDecoration(
                   hintText: '0 $unitLabel',
@@ -661,11 +672,8 @@ class _SetRowState extends ConsumerState<_SetRow> {
                   fontSize: 14,
                 ),
                 onChanged: (v) {
-                  final reps = int.tryParse(v) ?? 0;
-                  widget.onChanged(_SetData(
-                    weight: widget.data.weight,
-                    reps: reps,
-                  ));
+                  widget.data.reps = int.tryParse(v) ?? 0;
+                  widget.onChanged(widget.data);
                 },
                 decoration: InputDecoration(
                   hintText: '0',
@@ -687,20 +695,23 @@ class _SetRowState extends ConsumerState<_SetRow> {
           const SizedBox(width: 8),
           GestureDetector(
             onTap: () {
-              setState(() => _completed = !_completed);
+              // Record it on the shared set data, not in local widget state:
+              // this flag is what the workout totals are computed from.
+              widget.data.completed = !widget.data.completed;
+              widget.onChanged(widget.data);
             },
             child: Container(
               width: 32,
               height: 32,
               decoration: BoxDecoration(
-                color: _completed
+                color: widget.data.completed
                     ? const Color(0xFF4CAF50)
                     : const Color(0xFF0D0D0D),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Icon(
-                _completed ? Icons.check : Icons.circle_outlined,
-                color: _completed ? Colors.white : const Color(0xFF8B8B8B),
+                widget.data.completed ? Icons.check : Icons.circle_outlined,
+                color: widget.data.completed ? Colors.white : const Color(0xFF8B8B8B),
                 size: 18,
               ),
             ),
@@ -715,7 +726,15 @@ class _SetData {
   double weight;
   int reps;
 
-  _SetData({required this.weight, required this.reps});
+  /// Whether the user ticked this set off. The workout totals filter on it, so
+  /// it has to live here rather than in the row widget's local state.
+  bool completed;
+
+  _SetData({
+    required this.weight,
+    required this.reps,
+    this.completed = false,
+  });
 }
 
 class _ActiveExercise {
