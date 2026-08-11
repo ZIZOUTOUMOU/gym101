@@ -58,15 +58,13 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
         exerciseName: exercise.exerciseName,
         initialSets: exercise.sets,
         initialReps: exercise.reps,
+        // Mutate the instance instead of writing back to the captured index:
+        // the row may have been dragged elsewhere while the dialog was open,
+        // and reusing the same object keeps its ObjectKey stable.
         onSave: (sets, reps) {
           setState(() {
-            _exercises[index] = RoutineExercise(
-              exerciseId: exercise.exerciseId,
-              exerciseName: exercise.exerciseName,
-              sets: sets,
-              reps: reps,
-              restTimeMinutes: exercise.restTimeMinutes,
-            );
+            exercise.sets = sets;
+            exercise.reps = reps;
           });
         },
       ),
@@ -262,7 +260,11 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: _exercises.length,
-                onReorder: (oldIndex, newIndex) {
+                // onReorderItem reports a newIndex already adjusted for the
+                // removed item, so this body needs no further correction. The
+                // obsolete onReorder callback did not, and the adjustment was
+                // missing here, which sent downward drags one slot too far.
+                onReorderItem: (oldIndex, newIndex) {
                   setState(() {
                     final item = _exercises.removeAt(oldIndex);
                     _exercises.insert(newIndex, item);
@@ -271,7 +273,10 @@ class _CreateRoutineScreenState extends ConsumerState<CreateRoutineScreen> {
                 itemBuilder: (context, index) {
                   final ex = _exercises[index];
                   return Container(
-                    key: ValueKey('${ex.exerciseId}_$index'),
+                    // Keyed on object identity rather than position: the same
+                    // exercise may appear twice in one routine, and an
+                    // index-based key changes the moment a row is dragged.
+                    key: ObjectKey(ex),
                     margin: const EdgeInsets.only(bottom: 8),
                     decoration: BoxDecoration(
                       color: const Color(0xFF16213E),
